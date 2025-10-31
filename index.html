@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Image Mystère – YousSpectre Tablet Edition</title>
+<style>
+  :root {
+    --bg: #060a10;
+    --ink: #eaeaea;
+    --accent: #ff6b00;
+    --tile: #101722;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html,body {
+    height: 100%; margin: 0;
+    background: radial-gradient(circle at 40% 20%, #0f1523, #030508);
+    font-family: system-ui, Roboto, Arial;
+    color: var(--ink);
+    overflow: hidden;
+  }
+  button {
+    background: #151c26;
+    border: 1px solid #243043;
+    border-radius: 14px;
+    color: var(--ink);
+    padding: 10px 14px;
+    font-weight: 600;
+    font-size: 1rem;
+    min-width: 52px;
+    min-height: 52px;
+    cursor: pointer;
+  }
+  button.primary { background: var(--accent); color: #1a0e00; border-color: #ff7f26; }
+  button:active { transform: scale(.97); }
+
+  header {
+    display: flex; flex-wrap: wrap;
+    justify-content: center; gap: .5rem;
+    padding: 10px;
+    background: #0d131d;
+    border-bottom: 1px solid #1b2330;
+    position: sticky; top: 0;
+    z-index: 10;
+  }
+
+  main {
+    display: flex; flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: calc(100% - 70px);
+    padding: 10px;
+  }
+
+  .stage {
+    position: relative;
+    background: #080c12;
+    border: 1px solid #1a2230;
+    border-radius: 16px;
+    width: 100%;
+    height: 85vh;
+    overflow: hidden;
+    box-shadow: inset 0 0 50px #000a;
+  }
+
+  .art { position: absolute; inset: 0; display: grid; place-items: center; }
+  .art img { width: 100%; height: 100%; object-fit: contain; }
+
+  .grid {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    gap: 2px;
+    padding: 3px;
+    z-index: 2;
+  }
+
+  .tile {
+    background: linear-gradient(180deg, var(--tile), #090f17);
+    border-radius: 4px;
+    border: 1px solid #141c26;
+    display: grid;
+    place-items: center;
+    transition: opacity .4s ease;
+    font-size: .7rem;
+    user-select: none;
+  }
+
+  .tile.revealed {
+    opacity: 0;
+    pointer-events: none;
+    background: transparent;
+  }
+
+  footer {
+    text-align: center;
+    padding: 6px;
+    font-size: .85rem;
+    opacity: .7;
+  }
+
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 22px;
+    transform: translateX(-50%);
+    background: #121a24;
+    border: 1px solid #263246;
+    padding: 10px 14px;
+    border-radius: 10px;
+    opacity: 0;
+    transition: opacity .25s;
+  }
+  .toast.show { opacity: 1; }
+
+  .hud {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: .5rem;
+    padding: 6px;
+  }
+
+  #progress { text-align: center; font-size: .9rem; opacity: .8; }
+</style>
+</head>
+<body>
+<header>
+  <label class="btn">
+    <input id="files" type="file" accept="image/*" multiple style="display:none">
+    <button id="loadFiles" class="primary">📂 Playlist</button>
+  </label>
+  <button id="prevImg">⟵</button>
+  <button id="nextImg">⟶</button>
+  <button id="reveal1" class="primary">Rév.1</button>
+  <button id="reveal5">Rév.5</button>
+  <button id="revealAll">Tout</button>
+  <button id="reset">Reset</button>
+  <button id="pauseBtn">⏸️</button>
+  <button id="goodBtn" class="primary">✅</button>
+</header>
+
+<main>
+  <section class="stage">
+    <div class="art"><img id="art" src=""></div>
+    <div class="grid" id="grid"></div>
+  </section>
+  <div id="progress">Aucune playlist</div>
+</main>
+
+<footer>YousSpectre Tablet Edition 👻</footer>
+<div class="toast" id="toast"></div>
+
+<script>
+const art=document.getElementById('art'),
+      grid=document.getElementById('grid'),
+      files=document.getElementById('files'),
+      loadFiles=document.getElementById('loadFiles'),
+      r1=document.getElementById('reveal1'),
+      r5=document.getElementById('reveal5'),
+      ra=document.getElementById('revealAll'),
+      reset=document.getElementById('reset'),
+      pauseBtn=document.getElementById('pauseBtn'),
+      goodBtn=document.getElementById('goodBtn'),
+      prevImg=document.getElementById('prevImg'),
+      nextImg=document.getElementById('nextImg'),
+      progress=document.getElementById('progress'),
+      toast=document.getElementById('toast');
+
+let tiles=[],covered=new Set(),paused=false,playlist=[],current=-1;
+let rows=10,cols=10; // plus de cases (10x10 par défaut)
+
+function toastMsg(m){toast.textContent=m;toast.classList.add('show');clearTimeout(toast._);toast._=setTimeout(()=>toast.classList.remove('show'),1300);}
+function setImg(src){art.src=src;toastMsg('Image chargée');}
+function updateProgress(){progress.textContent=playlist.length?`Image ${current+1}/${playlist.length}`:'Aucune playlist';}
+
+async function loadFromFiles(list){
+  if(!list.length) return toastMsg('Aucun fichier');
+  const items=await Promise.all([...list].map(f=>new Promise(res=>{
+    const r=new FileReader();r.onload=e=>res({src:e.target.result,name:f.name});r.readAsDataURL(f);
+  })));
+  playlist=items;current=0;setImg(playlist[0].src);buildGrid(rows,cols);updateProgress();
+}
+
+function nextImage(){if(!playlist.length)return toastMsg('Pas de playlist');
+  current=(current+1)%playlist.length;setImg(playlist[current].src);buildGrid(rows,cols);updateProgress();}
+function prevImage(){if(!playlist.length)return toastMsg('Pas de playlist');
+  current=(current-1+playlist.length)%playlist.length;setImg(playlist[current].src);buildGrid(rows,cols);updateProgress();}
+
+function buildGrid(r,c){
+  grid.innerHTML='';tiles=[];covered.clear();
+  grid.style.gridTemplateRows=`repeat(${r},1fr)`;
+  grid.style.gridTemplateColumns=`repeat(${c},1fr)`;
+  const L='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  for(let i=0;i<r;i++)for(let j=0;j<c;j++){
+    const t=document.createElement('div');
+    t.className='tile';
+    t.dataset.i=i*c+j;
+    t.innerHTML=`<span>${L[i%26]}${j+1}</span>`;
+    t.ontouchstart=t.onclick=()=>reveal(t);
+    grid.append(t);tiles.push(t);covered.add(i*c+j);
+  }
+}
+
+function reveal(t){
+  if(!t||!covered.has(+t.dataset.i)||paused)return;
+  covered.delete(+t.dataset.i);
+  t.classList.add('revealed');
+}
+
+function revealN(n){
+  if(paused)return;
+  const list=[...covered];
+  if(!list.length)return;
+  for(let k=0;k<n&&list.length;k++){
+    const id=list.splice(Math.floor(Math.random()*list.length),1)[0];
+    setTimeout(()=>reveal(tiles[id]),k*100);
+  }
+}
+
+function revealAll(){if(paused)return;tiles.forEach(reveal);}
+function resetTiles(){
+  tiles.forEach(t=>{
+    t.classList.remove('revealed');
+    covered.add(+t.dataset.i);
+  });
+}
+
+function togglePause(){
+  paused=!paused;
+  toastMsg(paused?'Pause':'Reprise');
+  pauseBtn.textContent=paused?'▶️':'⏸️';
+}
+function goodAnswer(){
+  revealAll();toastMsg('✅ Bonne réponse !');
+  setTimeout(nextImage,300);
+}
+
+// Events
+loadFiles.onclick=()=>files.click();
+files.onchange=e=>loadFromFiles(e.target.files);
+r1.onclick=()=>revealN(1);
+r5.onclick=()=>revealN(5);
+ra.onclick=revealAll;
+reset.onclick=resetTiles;
+pauseBtn.onclick=togglePause;
+goodBtn.onclick=goodAnswer;
+nextImg.onclick=nextImage;
+prevImg.onclick=prevImage;
+
+// Swipe tactile gauche/droite
+let sx=0,dx=0;
+grid.addEventListener('touchstart',e=>sx=e.touches[0].clientX,{passive:true});
+grid.addEventListener('touchend',e=>{dx=e.changedTouches[0].clientX-sx;if(Math.abs(dx)>80){dx<0?nextImage():prevImage();}},{passive:true});
+
+setImg('data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="100%" height="100%" fill="#111722"/><text x="50%" y="50%" fill="#777" font-size="38" text-anchor="middle" dominant-baseline="middle">Appuie sur 📂 Playlist</text></svg>'));
+buildGrid(rows,cols);
+updateProgress();
+</script>
+</body>
+</html>
